@@ -1,0 +1,30 @@
+.planned-page {
+  max-width: 740px;
+}
+
+.planned-page__body {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+}
+
+.planned-page__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.planned-page__text {
+  color: var(--text-body);
+}
+
+.planned-page__actions {
+  margin-top: 0.35rem;
+}
+
+@media (max-width: 600px) {
+  .planned-page__body {
+    flex-direction: column;
+    text-align: center;
+  }
+}

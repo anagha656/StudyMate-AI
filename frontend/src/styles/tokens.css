@@ -1,0 +1,74 @@
+:root {
+  /* Core Lavender & White Theme (Light Mode) */
+  --bg-main: #F7F4FF;
+  --bg-secondary: #E9E2FF;
+  --bg-surface: #FFFFFF;
+  --bg-surface-subtle: #EFEAFF;
+  --bg-sidebar: #FFFFFF;
+
+  --text-heading: #382C59;
+  --text-body: #302B3B;
+  --text-muted: #89839A;
+  --text-on-primary: #FFFFFF;
+
+  --color-primary: #8065C9;
+  --color-primary-hover: #6E52BA;
+  --color-primary-active: #5D42A6;
+  --color-primary-soft: rgba(128, 101, 201, 0.12);
+
+  --color-accent: #C9B8F2;
+  --color-success: #2E9E6B;
+  --color-success-soft: rgba(46, 158, 107, 0.12);
+  --color-warning: #D9822B;
+  --color-warning-soft: rgba(217, 130, 43, 0.14);
+  --color-danger: #D6455D;
+  --color-danger-soft: rgba(214, 69, 93, 0.12);
+
+  --border-subtle: rgba(56, 44, 89, 0.1);
+  --border-strong: rgba(128, 101, 201, 0.34);
+
+  --shadow-card: 0 10px 30px rgba(56, 44, 89, 0.07), 0 2px 8px rgba(128, 101, 201, 0.06);
+  --shadow-card-hover: 0 14px 36px rgba(56, 44, 89, 0.11), 0 4px 12px rgba(128, 101, 201, 0.1);
+  --shadow-sidebar: 4px 0 24px rgba(56, 44, 89, 0.05);
+
+  --sidebar-width: 264px;
+  --sidebar-collapsed-width: 78px;
+  --header-height: 68px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --transition-base: 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+[data-theme='dark'] {
+  --bg-main: #130F21;
+  --bg-secondary: #221B3A;
+  --bg-surface: #1D1731;
+  --bg-surface-subtle: #272041;
+  --bg-sidebar: #18132A;
+
+  --text-heading: #F3EEFF;
+  --text-body: #DCD4F2;
+  --text-muted: #9E92C2;
+  --text-on-primary: #FFFFFF;
+
+  --color-primary: #8065C9;
+  --color-primary-hover: #947AD9;
+  --color-primary-active: #6E52BA;
+  --color-primary-soft: rgba(148, 122, 217, 0.18);
+
+  --color-accent: #C9B8F2;
+  --color-success: #4DD194;
+  --color-success-soft: rgba(77, 209, 148, 0.16);
+  --color-warning: #F5AD5C;
+  --color-warning-soft: rgba(245, 173, 92, 0.16);
+  --color-danger: #F27488;
+  --color-danger-soft: rgba(242, 116, 136, 0.16);
+
+  --border-subtle: rgba(206, 196, 235, 0.12);
+  --border-strong: rgba(201, 184, 242, 0.34);
+
+  --shadow-card: 0 12px 30px rgba(0, 0, 0, 0.36), 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --shadow-card-hover: 0 16px 38px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.05) inset;
+  --shadow-sidebar: 4px 0 28px rgba(0, 0, 0, 0.38);
+}

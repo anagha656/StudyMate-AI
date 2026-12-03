@@ -1,0 +1,721 @@
+rules_version = '2';
+
+// =============================================================================
+// StudyMate AI - Cloud Firestore Security Rules (Prototype)
+// =============================================================================
+//
+// Assumed Data Model
+// =============================================================================
+//
+// 1. Collection: users
+//    Document ID: {userId} (must match request.auth.uid)
+//    Fields:
+//      - email: string (required, valid email format, <= 254 chars)
+//      - displayName: string (optional/nullable, <= 100 chars)
+//      - photoURL: string (optional/nullable, valid http(s) URL or empty, <= 2048 chars)
+//      - bio: string (optional/nullable, <= 500 chars)
+//      - college: string (optional/nullable, <= 150 chars)
+//      - course: string (optional/nullable, <= 150 chars)
+//      - semester: string (<= 40 chars) or int (1..20) (optional/nullable)
+//      - preferences: map (optional/nullable, <= 25 keys)
+//      - createdAt: timestamp (required, immutable after create)
+//      - updatedAt: timestamp (required)
+//
+// 2. User-Private Subcollections (all scoped strictly to request.auth.uid == userId):
+//    - users/{userId}/conversations/{convId}
+//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
+//                model (opt/null, string <= 60), messageCount (opt, int >= 0),
+//                lastMessageAt (opt/null, timestamp), createdAt (req, immutable),
+//                updatedAt (req, timestamp)
+//    - users/{userId}/conversations/{convId}/messages/{msgId}
+//        Fields: role (req, 'user'|'assistant'|'system'), content (req, string 1..20000),
+//                citations (opt, list <= 20), attachmentIds (opt, list <= 10),
+//                tokensUsed (opt, int >= 0), createdAt (req, immutable)
+//    - users/{userId}/documents/{docId}
+//        Fields: title (req, string 1..200), fileName (opt, string 1..255),
+//                fileType (opt, string 1..100), fileSize (opt, int 0..52428800),
+//                storagePath (opt/null, scoped users/{uid}/..., <= 500),
+//                downloadURL (opt/null, http(s) URL <= 2048), subject (opt/null, string <= 80),
+//                extractedText (opt/null, string <= 200000),
+//                status (opt, 'uploading'|'processing'|'ready'|'error'),
+//                createdAt (req, immutable), updatedAt (req, timestamp)
+//    - users/{userId}/notes/{noteId}
+//        Fields: title (req, string 1..200), content (req, string 0..100000),
+//                subject (opt/null, string <= 80), tags (opt, list <= 20),
+//                isPinned (opt, bool), sourceDocumentId (opt/null, string <= 128),
+//                createdAt (req, immutable), updatedAt (req, timestamp)
+//    - users/{userId}/topicAnalyses/{analysisId}
+//        Fields: topic (req, string 1..200), subject (opt/null, string <= 80),
+//                summary (opt/null, string <= 50000), keyConcepts (opt, list <= 50),
+//                difficulty (opt, 'beginner'|'intermediate'|'advanced'),
+//                sourceDocumentId (opt/null, string <= 128),
+//                createdAt (req, immutable), updatedAt (opt, timestamp)
+//    - users/{userId}/flashcardSets/{setId}
+//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
+//                description (opt/null, string <= 1000), cards (req, list <= 200),
+//                cardCount (opt, int 0..200), sourceDocumentId (opt/null, string <= 128),
+//                createdAt (req, immutable), updatedAt (req, timestamp)
+//    - users/{userId}/quizHistory/{quizId}
+//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
+//                topic (opt/null, string <= 200), score (req, number >= 0),
+//                totalQuestions (req, int 1..200), correctAnswers (opt, int 0..200),
+//                questions (opt, list <= 200), durationSeconds (opt, int 0..86400),
+//                completedAt (opt, timestamp), createdAt (req, immutable)
+//    - users/{userId}/subjects/{subjectId}
+//        Fields: name (req, string 1..100), code (opt/null, string <= 30),
+//                color (opt/null, string <= 30), instructor (opt/null, string <= 100),
+//                credits (opt, number 0..30), targetGrade (opt/null, string <= 20),
+//                createdAt (req, immutable), updatedAt (req, timestamp)
+//    - users/{userId}/studyTasks/{taskId}
+//        Fields: title (req, string 1..200), description (opt/null, string <= 2000),
+//                subject (opt/null, string <= 80), subjectId (opt/null, string <= 128),
+//                status (req, 'pending'|'in-progress'|'completed'),
+//                priority (opt, 'low'|'medium'|'high'), dueDate (opt/null, timestamp),
+//                completedAt (opt/null, timestamp), createdAt (req, immutable),
+//                updatedAt (req, timestamp)
+//    - users/{userId}/studyPlans/{planId}
+//        Fields: title (req, string 1..200), goal (opt/null, string <= 1000),
+//                subject (opt/null, string <= 80), startDate (opt/null, timestamp),
+//                endDate (opt/null, timestamp), schedule (opt, list <= 100),
+//                status (opt, 'active'|'completed'|'archived'),
+//                createdAt (req, immutable), updatedAt (req, timestamp)
+//    - users/{userId}/studySessions/{sessionId}
+//        Fields: subject (opt/null, string <= 80), subjectId (opt/null, string <= 128),
+//                topic (opt/null, string <= 200), durationMinutes (req, number > 0 && <= 1440),
+//                mode (opt, 'pomodoro'|'deep-work'|'review'|'quiz'|'general'),
+//                notes (opt/null, string <= 2000), startedAt (opt, timestamp),
+//                endedAt (opt/null, timestamp), createdAt (req, immutable)
+//
+// 3. Collection: forumPosts
+//    Document ID: {postId}
+//    Fields:
+//      - authorId: string (required, == request.auth.uid on create, immutable)
+//      - authorName: string (required, 1..100 chars, immutable via post edits)
+//      - authorPhotoURL: string (optional/nullable, valid http(s) URL or empty, <= 2048 chars)
+//      - title: string (required, 3..200 chars)
+//      - description: string (required, 5..5000 chars)
+//      - subject: string (required, 1..80 chars)
+//      - category: string (required, 1..60 chars)
+//      - likesCount: int (required, >= 0, 0 on create, +/-1 only with likes/{uid} batch)
+//      - repliesCount: int (required, >= 0, 0 on create, +1 only via counter update)
+//      - reportCount: int (required, >= 0, 0 on create, +1 only with reports/{uid} batch)
+//      - createdAt: timestamp (required, immutable)
+//      - updatedAt: timestamp (required)
+//
+//    Subcollection: forumPosts/{postId}/likes/{userId}
+//      Fields: userId (opt, == userId), createdAt (opt, timestamp)
+//    Subcollection: forumPosts/{postId}/reports/{userId}
+//      Fields: reason (req, string 3..500), reporterId (opt, == userId),
+//              createdAt (opt, timestamp)
+//    Subcollection: forumPosts/{postId}/replies/{replyId}
+//      Fields: authorId (req, == request.auth.uid on create, immutable),
+//              authorName (opt, string 1..100),
+//              authorPhotoURL (opt/null, valid http(s) URL or empty, <= 2048),
+//              content (req, string 1..2000), createdAt (req, timestamp, immutable),
+//              updatedAt (opt, timestamp)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Helper Functions
+    // =========================================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the target user-scoped path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Verify uid field matches the authenticated user on create (when present)
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    // Ensure uid field is not modified on update (when present)
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    // Validate required fields exist on the resulting document
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate the resulting document contains only allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Ensure immutable fields did not change on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate required string length
+    function validStringLength(data, field, minLen, maxLen) {
+      return data[field] is string &&
+        data[field].size() >= minLen &&
+        data[field].size() <= maxLen;
+    }
+
+    // Validate optional or nullable string length
+    function isValidNullableString(data, field, minLen, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        (data[field] is string &&
+         data[field].size() >= minLen &&
+         data[field].size() <= maxLen);
+    }
+
+    // Validate URL format (http:// or https://)
+    function isValidUrl(url) {
+      return url is string &&
+        (url.matches("^https://.*") || url.matches("^http://.*"));
+    }
+
+    // Validate optional/nullable URL (allows null or empty string to clear)
+    function isValidNullableUrl(data, field, maxLen) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] == "" ||
+        (isValidUrl(data[field]) && data[field].size() <= maxLen);
+    }
+
+    // Validate email format
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    // Validate storage path is scoped to the authenticated user
+    function isScopedPath(path) {
+      return path is string &&
+        path.size() <= 500 &&
+        path.matches("^users/" + request.auth.uid + "/.*");
+    }
+
+    // Validate optional list with bounded size
+    function isValidOptionalList(data, field, maxSize) {
+      return !(field in data) ||
+        (data[field] is list && data[field].size() <= maxSize);
+    }
+
+    // Validate optional/nullable timestamp
+    function isValidNullableTimestamp(data, field) {
+      return !(field in data) ||
+        data[field] == null ||
+        data[field] is timestamp;
+    }
+
+    // Validate optional timestamp (non-null when present)
+    function isValidOptionalTimestamp(data, field) {
+      return !(field in data) || data[field] is timestamp;
+    }
+
+    // Validate optional boolean
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    // Validate optional integer within inclusive bounds
+    function isValidOptionalIntRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // Validate optional number within inclusive bounds
+    function isValidOptionalNumberRange(data, field, minVal, maxVal) {
+      return !(field in data) ||
+        (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    // =========================================================================
+    // Domain Validators
+    // =========================================================================
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'displayName', 'email', 'photoURL', 'bio', 'college',
+          'course', 'semester', 'preferences', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['email', 'createdAt', 'updatedAt']) &&
+        isValidEmail(data.email) &&
+        isValidNullableString(data, 'displayName', 0, 100) &&
+        isValidNullableUrl(data, 'photoURL', 2048) &&
+        isValidNullableString(data, 'bio', 0, 500) &&
+        isValidNullableString(data, 'college', 0, 150) &&
+        isValidNullableString(data, 'course', 0, 150) &&
+        (!( 'semester' in data ) ||
+          data.semester == null ||
+          (data.semester is string && data.semester.size() <= 40) ||
+          (data.semester is int && data.semester >= 1 && data.semester <= 20)) &&
+        (!( 'preferences' in data ) ||
+          data.preferences == null ||
+          (data.preferences is map && data.preferences.size() <= 25)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversation(data) {
+      return hasOnlyAllowedFields([
+          'title', 'subject', 'model', 'messageCount',
+          'lastMessageAt', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'model', 0, 60) &&
+        isValidOptionalIntRange(data, 'messageCount', 0, 100000) &&
+        isValidNullableTimestamp(data, 'lastMessageAt') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidConversationMessage(data) {
+      return hasOnlyAllowedFields([
+          'role', 'content', 'citations', 'attachmentIds',
+          'tokensUsed', 'createdAt'
+        ]) &&
+        hasRequiredFields(['role', 'content', 'createdAt']) &&
+        data.role in ['user', 'assistant', 'system'] &&
+        validStringLength(data, 'content', 1, 20000) &&
+        isValidOptionalList(data, 'citations', 20) &&
+        isValidOptionalList(data, 'attachmentIds', 10) &&
+        isValidOptionalIntRange(data, 'tokensUsed', 0, 1000000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserDocument(data) {
+      return hasOnlyAllowedFields([
+          'title', 'fileName', 'fileType', 'fileSize', 'storagePath',
+          'downloadURL', 'subject', 'extractedText', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'fileName', 1, 255) &&
+        isValidNullableString(data, 'fileType', 1, 100) &&
+        isValidOptionalIntRange(data, 'fileSize', 0, 52428800) &&
+        (!( 'storagePath' in data ) || data.storagePath == null || isScopedPath(data.storagePath)) &&
+        isValidNullableUrl(data, 'downloadURL', 2048) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'extractedText', 0, 200000) &&
+        (!( 'status' in data ) || data.status in ['uploading', 'processing', 'ready', 'error']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNote(data) {
+      return hasOnlyAllowedFields([
+          'title', 'content', 'subject', 'tags', 'isPinned',
+          'sourceDocumentId', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'content', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        validStringLength(data, 'content', 0, 100000) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidOptionalList(data, 'tags', 20) &&
+        isValidOptionalBool(data, 'isPinned') &&
+        isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTopicAnalysis(data) {
+      return hasOnlyAllowedFields([
+          'topic', 'subject', 'summary', 'keyConcepts',
+          'difficulty', 'sourceDocumentId', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['topic', 'createdAt']) &&
+        validStringLength(data, 'topic', 1, 200) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'summary', 0, 50000) &&
+        isValidOptionalList(data, 'keyConcepts', 50) &&
+        (!( 'difficulty' in data ) || data.difficulty in ['beginner', 'intermediate', 'advanced']) &&
+        isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
+        data.createdAt is timestamp &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    function isValidFlashcardSet(data) {
+      return hasOnlyAllowedFields([
+          'title', 'subject', 'description', 'cards', 'cardCount',
+          'sourceDocumentId', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'cards', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'description', 0, 1000) &&
+        data.cards is list && data.cards.size() <= 200 &&
+        isValidOptionalIntRange(data, 'cardCount', 0, 200) &&
+        isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidQuizHistory(data) {
+      return hasOnlyAllowedFields([
+          'title', 'subject', 'topic', 'score', 'totalQuestions',
+          'correctAnswers', 'questions', 'durationSeconds',
+          'completedAt', 'createdAt'
+        ]) &&
+        hasRequiredFields(['title', 'score', 'totalQuestions', 'createdAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'topic', 0, 200) &&
+        data.score is number && data.score >= 0 &&
+        data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+        isValidOptionalIntRange(data, 'correctAnswers', 0, 200) &&
+        isValidOptionalList(data, 'questions', 200) &&
+        isValidOptionalIntRange(data, 'durationSeconds', 0, 86400) &&
+        isValidOptionalTimestamp(data, 'completedAt') &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSubject(data) {
+      return hasOnlyAllowedFields([
+          'name', 'code', 'color', 'instructor', 'credits',
+          'targetGrade', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['name', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'name', 1, 100) &&
+        isValidNullableString(data, 'code', 0, 30) &&
+        isValidNullableString(data, 'color', 0, 30) &&
+        isValidNullableString(data, 'instructor', 0, 100) &&
+        isValidOptionalNumberRange(data, 'credits', 0, 30) &&
+        isValidNullableString(data, 'targetGrade', 0, 20) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyTask(data) {
+      return hasOnlyAllowedFields([
+          'title', 'description', 'subject', 'subjectId', 'status',
+          'priority', 'dueDate', 'completedAt', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'status', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'description', 0, 2000) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'subjectId', 0, 128) &&
+        data.status in ['pending', 'in-progress', 'completed'] &&
+        (!( 'priority' in data ) || data.priority in ['low', 'medium', 'high']) &&
+        isValidNullableTimestamp(data, 'dueDate') &&
+        isValidNullableTimestamp(data, 'completedAt') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudyPlan(data) {
+      return hasOnlyAllowedFields([
+          'title', 'goal', 'subject', 'startDate', 'endDate',
+          'schedule', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'goal', 0, 1000) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableTimestamp(data, 'startDate') &&
+        isValidNullableTimestamp(data, 'endDate') &&
+        isValidOptionalList(data, 'schedule', 100) &&
+        (!( 'status' in data ) || data.status in ['active', 'completed', 'archived']) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudySession(data) {
+      return hasOnlyAllowedFields([
+          'subject', 'subjectId', 'topic', 'durationMinutes', 'mode',
+          'notes', 'startedAt', 'endedAt', 'createdAt'
+        ]) &&
+        hasRequiredFields(['durationMinutes', 'createdAt']) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'subjectId', 0, 128) &&
+        isValidNullableString(data, 'topic', 0, 200) &&
+        data.durationMinutes is number &&
+        data.durationMinutes > 0 && data.durationMinutes <= 1440 &&
+        (!( 'mode' in data ) || data.mode in ['pomodoro', 'deep-work', 'review', 'quiz', 'general']) &&
+        isValidNullableString(data, 'notes', 0, 2000) &&
+        isValidOptionalTimestamp(data, 'startedAt') &&
+        isValidNullableTimestamp(data, 'endedAt') &&
+        data.createdAt is timestamp;
+    }
+
+    // Forum Post validator (used on BOTH create and update)
+    function isValidForumPost(data) {
+      return hasOnlyAllowedFields([
+          'authorId', 'authorName', 'authorPhotoURL', 'title', 'description',
+          'subject', 'category', 'likesCount', 'repliesCount', 'reportCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields([
+          'authorId', 'authorName', 'title', 'description', 'subject',
+          'category', 'likesCount', 'repliesCount', 'reportCount',
+          'createdAt', 'updatedAt'
+        ]) &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        validStringLength(data, 'authorName', 1, 100) &&
+        isValidNullableUrl(data, 'authorPhotoURL', 2048) &&
+        validStringLength(data, 'title', 3, 200) &&
+        validStringLength(data, 'description', 5, 5000) &&
+        validStringLength(data, 'subject', 1, 80) &&
+        validStringLength(data, 'category', 1, 60) &&
+        data.likesCount is int && data.likesCount >= 0 &&
+        data.repliesCount is int && data.repliesCount >= 0 &&
+        data.reportCount is int && data.reportCount >= 0 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // Author may only edit content fields & updatedAt (counters, authorId, createdAt stay untouched)
+    function isValidForumPostAuthorEdit() {
+      return resource.data.authorId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'title', 'description', 'subject', 'category', 'updatedAt'
+        ]);
+    }
+
+    // Like/Unlike counter update must be +/-1 AND atomically paired with likes/{uid} doc
+    function isValidForumLikeCounterUpdate(postId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount']) &&
+        (
+          (
+            request.resource.data.likesCount == resource.data.likesCount + 1 &&
+            !exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) != null
+          ) ||
+          (
+            request.resource.data.likesCount == resource.data.likesCount - 1 &&
+            exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) == null
+          )
+        );
+    }
+
+    // Reply counter update may only increment repliesCount by exactly 1
+    function isValidForumReplyCounterUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['repliesCount']) &&
+        request.resource.data.repliesCount == resource.data.repliesCount + 1;
+    }
+
+    // Report counter update must be +1 AND atomically paired with reports/{uid} doc
+    function isValidForumReportCounterUpdate(postId) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCount']) &&
+        request.resource.data.reportCount == resource.data.reportCount + 1 &&
+        !exists(/databases/$(database)/documents/forumPosts/$(postId)/reports/$(request.auth.uid)) &&
+        getAfter(/databases/$(database)/documents/forumPosts/$(postId)/reports/$(request.auth.uid)) != null;
+    }
+
+    function isValidForumLike(data, userId) {
+      return hasOnlyAllowedFields(['userId', 'createdAt']) &&
+        (!('userId' in data) || data.userId == userId) &&
+        isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidForumReport(data, userId) {
+      return hasOnlyAllowedFields(['reason', 'reporterId', 'createdAt']) &&
+        hasRequiredFields(['reason']) &&
+        validStringLength(data, 'reason', 3, 500) &&
+        (!('reporterId' in data) || data.reporterId == userId) &&
+        isValidOptionalTimestamp(data, 'createdAt');
+    }
+
+    function isValidForumReply(data) {
+      return hasOnlyAllowedFields([
+          'authorId', 'authorName', 'authorPhotoURL',
+          'content', 'createdAt', 'updatedAt'
+        ]) &&
+        hasRequiredFields(['authorId', 'content', 'createdAt']) &&
+        validStringLength(data, 'authorId', 1, 128) &&
+        isValidNullableString(data, 'authorName', 1, 100) &&
+        isValidNullableUrl(data, 'authorPhotoURL', 2048) &&
+        validStringLength(data, 'content', 1, 2000) &&
+        data.createdAt is timestamp &&
+        isValidOptionalTimestamp(data, 'updatedAt');
+    }
+
+    // =========================================================================
+    // User Profile & Private Subcollections
+    // =========================================================================
+
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId) && uidUnchanged() && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && uidNotModified() &&
+        areImmutableFieldsUnchanged(['createdAt']) &&
+        isValidUser(request.resource.data);
+      allow delete: if isOwner(userId);
+
+      match /conversations/{convId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidConversation(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidConversation(request.resource.data);
+        allow delete: if isOwner(userId);
+
+        match /messages/{msgId} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidConversationMessage(request.resource.data);
+          allow update: if isOwner(userId) &&
+            areImmutableFieldsUnchanged(['createdAt']) &&
+            isValidConversationMessage(request.resource.data);
+          allow delete: if isOwner(userId);
+        }
+      }
+
+      match /documents/{docId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidUserDocument(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidUserDocument(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /notes/{noteId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidNote(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidNote(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /topicAnalyses/{analysisId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidTopicAnalysis(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidTopicAnalysis(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /flashcardSets/{setId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidFlashcardSet(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidFlashcardSet(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /quizHistory/{quizId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidQuizHistory(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidQuizHistory(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /subjects/{subjectId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidSubject(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidSubject(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /studyTasks/{taskId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidStudyTask(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidStudyTask(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /studyPlans/{planId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidStudyPlan(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidStudyPlan(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+
+      match /studySessions/{sessionId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidStudySession(request.resource.data);
+        allow update: if isOwner(userId) &&
+          areImmutableFieldsUnchanged(['createdAt']) &&
+          isValidStudySession(request.resource.data);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // =========================================================================
+    // Shared Doubt Sharing Forum
+    // =========================================================================
+
+    match /forumPosts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidForumPost(request.resource.data) &&
+        request.resource.data.authorId == request.auth.uid &&
+        request.resource.data.likesCount == 0 &&
+        request.resource.data.repliesCount == 0 &&
+        request.resource.data.reportCount == 0;
+      allow update: if isAuthenticated() &&
+        isValidForumPost(request.resource.data) &&
+        (
+          isValidForumPostAuthorEdit() ||
+          isValidForumLikeCounterUpdate(postId) ||
+          isValidForumReplyCounterUpdate() ||
+          isValidForumReportCounterUpdate(postId)
+        );
+      allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read: if isAuthenticated();
+        allow create: if isOwner(userId) &&
+          exists(/databases/$(database)/documents/forumPosts/$(postId)) &&
+          isValidForumLike(request.resource.data, userId);
+        allow update: if false;
+        allow delete: if isOwner(userId);
+      }
+
+      match /reports/{userId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+          exists(/databases/$(database)/documents/forumPosts/$(postId)) &&
+          isValidForumReport(request.resource.data, userId);
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      match /replies/{replyId} {
+        allow read: if isAuthenticated();
+        allow create: if isAuthenticated() &&
+          exists(/databases/$(database)/documents/forumPosts/$(postId)) &&
+          isValidForumReply(request.resource.data) &&
+          request.resource.data.authorId == request.auth.uid;
+        allow update: if isAuthenticated() &&
+          resource.data.authorId == request.auth.uid &&
+          areImmutableFieldsUnchanged(['authorId', 'createdAt']) &&
+          isValidForumReply(request.resource.data);
+        allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
+      }
+    }
+
+    // =========================================================================
+    // Default Deny Catch-All
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

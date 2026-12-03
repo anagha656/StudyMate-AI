@@ -1,0 +1,28 @@
+# Environment variables & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*firebase-adminsdk*.json
+*service-account*.json
+
+# Frontend (Node / Vite)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# Backend (Python / Flask)
+backend/.venv/
+backend/venv/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+instance/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

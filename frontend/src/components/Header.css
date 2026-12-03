@@ -1,0 +1,104 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0 1.75rem;
+  background-color: var(--bg-main);
+  border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: blur(8px);
+  transition: background-color var(--transition-base), border-color var(--transition-base);
+}
+
+.header__left {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.header__menu-btn {
+  display: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-heading);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.header__title {
+  font-size: 1.15rem;
+  color: var(--text-heading);
+}
+
+.header__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.header__theme-btn,
+.header__user-btn,
+.header__logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.48rem 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background-color: var(--bg-surface);
+  color: var(--text-heading);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(56, 44, 89, 0.05);
+  transition:
+    background-color var(--transition-base),
+    border-color var(--transition-base),
+    transform 0.15s ease;
+}
+
+.header__theme-btn:hover,
+.header__user-btn:hover,
+.header__logout-btn:hover {
+  border-color: var(--border-strong);
+  background-color: var(--bg-surface-subtle);
+  transform: translateY(-1px);
+}
+
+.header__avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  object-fit: cover;
+  background-color: var(--color-primary-soft);
+  color: var(--color-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+@media (max-width: 900px) {
+  .header {
+    padding: 0 1rem;
+  }
+
+  .header__menu-btn {
+    display: inline-flex;
+  }
+
+  .header__theme-label,
+  .header__user-name,
+  .header__logout-label {
+    display: none;
+  }
+}

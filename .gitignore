@@ -1,4 +1,4 @@
-# Environment variables & secrets (never commit real credentials)
+﻿# Environment variables and secrets
 .env
 .env.*
 !.env.example
@@ -7,21 +7,39 @@
 *firebase-adminsdk*.json
 *service-account*.json
 
-# Frontend (Node / Vite)
+# Frontend
 frontend/node_modules/
 frontend/dist/
 frontend/.vite/
 npm-debug.log*
 
-# Backend (Python / Flask)
-backend/.venv/
-backend/venv/
-**/__pycache__/
+# Python
+__pycache__/
 *.py[cod]
+*.so
 .pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.venv/
+venv/
+env/
+ENV/
 instance/
+build/
+dist/
+*.egg-info/
+.pybuilder/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.pytype/
+cython_debug/
 
-# OS & Editor files
+# OS and editors
 .DS_Store
 Thumbs.db
 .vscode/

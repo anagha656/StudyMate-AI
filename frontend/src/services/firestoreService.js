@@ -573,7 +573,10 @@ export async function addForumReply(postId, user, content) {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-    tx.update(postRef, { repliesCount: count + 1 });
+    tx.update(postRef, {
+      repliesCount: count + 1,
+      lastReplyId: replyRef.id,
+    });
   });
   return replyRef.id;
 }
@@ -587,7 +590,12 @@ export async function deleteForumReply(postId, replyId) {
     tx.delete(replyRef);
     if (postSnap.exists()) {
       const count = Number(postSnap.data().repliesCount || 0);
-      tx.update(postRef, { repliesCount: Math.max(0, count - 1) });
+      if (count > 0) {
+        tx.update(postRef, {
+          repliesCount: count - 1,
+          lastDeletedReplyId: replyId,
+        });
+      }
     }
   });
 }

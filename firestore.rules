@@ -10,9 +10,9 @@ rules_version = '2';
 // 1. Collection: users
 //    Document ID: {userId} (must match request.auth.uid)
 //    Fields:
-//      - email: string (required, valid email format, <= 254 chars)
 //      - displayName: string (optional/nullable, <= 100 chars)
-//      - photoURL: string (optional/nullable, valid http(s) URL or empty, <= 2048 chars)
+//      - email: string (required, valid email format OR "" if provider has none, <= 254 chars)
+//      - photoURL: string (optional/nullable, valid http(s) URL or "", <= 2048 chars)
 //      - bio: string (optional/nullable, <= 500 chars)
 //      - college: string (optional/nullable, <= 150 chars)
 //      - course: string (optional/nullable, <= 150 chars)
@@ -23,82 +23,130 @@ rules_version = '2';
 //
 // 2. User-Private Subcollections (all scoped strictly to request.auth.uid == userId):
 //    - users/{userId}/conversations/{convId}
-//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
-//                model (opt/null, string <= 60), messageCount (opt, int >= 0),
-//                lastMessageAt (opt/null, timestamp), createdAt (req, immutable),
-//                updatedAt (req, timestamp)
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                mode (opt, 'short'|'detailed'), model (opt/null, string 0..80),
+//                messageCount (opt, int 0..100000),
+//                lastMessageAt (opt/null, timestamp),
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/conversations/{convId}/messages/{msgId}
-//        Fields: role (req, 'user'|'assistant'|'system'), content (req, string 1..20000),
+//        Fields: role (req, 'user'|'assistant'|'system'),
+//                content (req, string 1..20000), model (opt/null, string 0..80),
 //                citations (opt, list <= 20), attachmentIds (opt, list <= 10),
-//                tokensUsed (opt, int >= 0), createdAt (req, immutable)
+//                tokensUsed (opt, int 0..1000000),
+//                createdAt (req, timestamp, immutable)
 //    - users/{userId}/documents/{docId}
-//        Fields: title (req, string 1..200), fileName (opt, string 1..255),
-//                fileType (opt, string 1..100), fileSize (opt, int 0..52428800),
-//                storagePath (opt/null, scoped users/{uid}/..., <= 500),
-//                downloadURL (opt/null, http(s) URL <= 2048), subject (opt/null, string <= 80),
-//                extractedText (opt/null, string <= 200000),
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                fileName (opt/null, string 1..255),
+//                pageCount (opt, int 0..10000),
+//                sizeBytes (opt, int 0..52428800),
+//                fileType (opt/null, string 1..100),
+//                fileSize (opt, int 0..52428800),
+//                storagePath (opt/null, "" or scoped users/{uid}/..., <= 500),
+//                downloadURL (opt/null, http(s) URL or "", <= 2048),
+//                extractedText (opt/null, string 0..200000),
 //                status (opt, 'uploading'|'processing'|'ready'|'error'),
-//                createdAt (req, immutable), updatedAt (req, timestamp)
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/notes/{noteId}
-//        Fields: title (req, string 1..200), content (req, string 0..100000),
-//                subject (opt/null, string <= 80), tags (opt, list <= 20),
-//                isPinned (opt, bool), sourceDocumentId (opt/null, string <= 128),
-//                createdAt (req, immutable), updatedAt (req, timestamp)
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                chapter (opt/null, string 0..160),
+//                summaryMode (opt, 'short'|'detailed'),
+//                content (req, string 0..100000),
+//                keyPoints (opt, list <= 100), definitions (opt, list <= 100),
+//                chapters (opt, list <= 100),
+//                sourceDocId (opt/null, string 0..128),
+//                sourceDocumentId (opt/null, string 0..128),
+//                tags (opt, list <= 20), isPinned (opt, bool),
+//                createdAt (req, timestamp, immutable), updatedAt (req, timestamp)
 //    - users/{userId}/topicAnalyses/{analysisId}
-//        Fields: topic (req, string 1..200), subject (opt/null, string <= 80),
-//                summary (opt/null, string <= 50000), keyConcepts (opt, list <= 50),
+//        Fields: subject (opt/null, string 0..80),
+//                documentTitles (opt, list <= 20),
+//                overall_summary (opt/null, string 0..50000),
+//                chapters (opt, list <= 100),
+//                repeated_concepts (opt, list <= 100),
+//                important_definitions (opt, list <= 100),
+//                revision_priorities (opt, list <= 100),
+//                practice_questions (opt, list <= 100),
+//                disclaimer (opt/null, string 0..1000),
+//                topic (opt/null, string 0..200),
+//                summary (opt/null, string 0..50000),
+//                keyConcepts (opt, list <= 50),
 //                difficulty (opt, 'beginner'|'intermediate'|'advanced'),
-//                sourceDocumentId (opt/null, string <= 128),
-//                createdAt (req, immutable), updatedAt (opt, timestamp)
+//                sourceDocumentId (opt/null, string 0..128),
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/flashcardSets/{setId}
-//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
-//                description (opt/null, string <= 1000), cards (req, list <= 200),
-//                cardCount (opt, int 0..200), sourceDocumentId (opt/null, string <= 128),
-//                createdAt (req, immutable), updatedAt (req, timestamp)
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                description (opt/null, string 0..1000),
+//                cards (req, list <= 200),
+//                knownCount (opt, int 0..200), totalCount (opt, int 0..200),
+//                cardCount (opt, int 0..200),
+//                sourceDocumentId (opt/null, string 0..128),
+//                createdAt (req, timestamp, immutable), updatedAt (req, timestamp)
 //    - users/{userId}/quizHistory/{quizId}
-//        Fields: title (req, string 1..200), subject (opt/null, string <= 80),
-//                topic (opt/null, string <= 200), score (req, number >= 0),
-//                totalQuestions (req, int 1..200), correctAnswers (opt, int 0..200),
-//                questions (opt, list <= 200), durationSeconds (opt, int 0..86400),
-//                completedAt (opt, timestamp), createdAt (req, immutable)
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                topic (opt/null, string 0..200), score (req, number >= 0),
+//                totalQuestions (req, int 1..200),
+//                percentage (opt, number 0..100),
+//                correctAnswers (opt, int 0..200),
+//                questions (opt, list <= 200),
+//                durationSeconds (opt, int 0..86400),
+//                completedAt (opt, timestamp),
+//                createdAt (req, timestamp, immutable)
 //    - users/{userId}/subjects/{subjectId}
-//        Fields: name (req, string 1..100), code (opt/null, string <= 30),
-//                color (opt/null, string <= 30), instructor (opt/null, string <= 100),
-//                credits (opt, number 0..30), targetGrade (opt/null, string <= 20),
-//                createdAt (req, immutable), updatedAt (req, timestamp)
+//        Fields: name (req, string 1..100), examDate (opt/null, string 0..40),
+//                priority (opt, 'High'|'Medium'|'Low'|'high'|'medium'|'low'),
+//                chapters (opt, list <= 100), color (opt/null, string 0..30),
+//                code (opt/null, string 0..30),
+//                instructor (opt/null, string 0..100),
+//                credits (opt, number 0..30),
+//                targetGrade (opt/null, string 0..20),
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/studyTasks/{taskId}
-//        Fields: title (req, string 1..200), description (opt/null, string <= 2000),
-//                subject (opt/null, string <= 80), subjectId (opt/null, string <= 128),
-//                status (req, 'pending'|'in-progress'|'completed'),
-//                priority (opt, 'low'|'medium'|'high'), dueDate (opt/null, timestamp),
-//                completedAt (opt/null, timestamp), createdAt (req, immutable),
-//                updatedAt (req, timestamp)
+//        Fields: title (req, string 1..200), subject (opt/null, string 0..80),
+//                topic (opt/null, string 0..200),
+//                scheduledDate (opt/null, string 0..20),
+//                durationMinutes (opt, number 1..1440),
+//                priority (opt, 'High'|'Medium'|'Low'|'high'|'medium'|'low'),
+//                completed (opt, bool), source (opt, 'manual'|'ai'),
+//                completedAt (opt/null, timestamp),
+//                description (opt/null, string 0..2000),
+//                subjectId (opt/null, string 0..128),
+//                status (opt, 'pending'|'in-progress'|'completed'),
+//                dueDate (opt/null, timestamp),
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/studyPlans/{planId}
-//        Fields: title (req, string 1..200), goal (opt/null, string <= 1000),
-//                subject (opt/null, string <= 80), startDate (opt/null, timestamp),
-//                endDate (opt/null, timestamp), schedule (opt, list <= 100),
+//        Fields: title (req, string 1..200), goal (opt/null, string 0..1000),
+//                subject (opt/null, string 0..80),
+//                startDate (opt/null, timestamp or string <= 20),
+//                endDate (opt/null, timestamp or string <= 20),
+//                schedule (opt, list <= 100),
 //                status (opt, 'active'|'completed'|'archived'),
-//                createdAt (req, immutable), updatedAt (req, timestamp)
+//                createdAt (req, timestamp, immutable), updatedAt (opt, timestamp)
 //    - users/{userId}/studySessions/{sessionId}
-//        Fields: subject (opt/null, string <= 80), subjectId (opt/null, string <= 128),
-//                topic (opt/null, string <= 200), durationMinutes (req, number > 0 && <= 1440),
+//        Fields: subject (opt/null, string 0..80),
+//                subjectId (opt/null, string 0..128),
+//                topic (opt/null, string 0..200),
+//                durationMinutes (req, number > 0 && <= 1440),
+//                date (opt/null, string 0..20),
 //                mode (opt, 'pomodoro'|'deep-work'|'review'|'quiz'|'general'),
-//                notes (opt/null, string <= 2000), startedAt (opt, timestamp),
-//                endedAt (opt/null, timestamp), createdAt (req, immutable)
+//                notes (opt/null, string 0..2000),
+//                startedAt (opt, timestamp), endedAt (opt/null, timestamp),
+//                createdAt (req, timestamp, immutable)
 //
 // 3. Collection: forumPosts
 //    Document ID: {postId}
 //    Fields:
 //      - authorId: string (required, == request.auth.uid on create, immutable)
 //      - authorName: string (required, 1..100 chars, immutable via post edits)
-//      - authorPhotoURL: string (optional/nullable, valid http(s) URL or empty, <= 2048 chars)
+//      - authorPhotoURL: string (optional/nullable, valid http(s) URL or "", <= 2048 chars)
 //      - title: string (required, 3..200 chars)
 //      - description: string (required, 5..5000 chars)
 //      - subject: string (required, 1..80 chars)
 //      - category: string (required, 1..60 chars)
-//      - likesCount: int (required, >= 0, 0 on create, +/-1 only with likes/{uid} batch)
-//      - repliesCount: int (required, >= 0, 0 on create, +1 only via counter update)
-//      - reportCount: int (required, >= 0, 0 on create, +1 only with reports/{uid} batch)
+//      - likesCount: int (required, >= 0, 0 on create, +/-1 only with likes/{uid} tx)
+//      - repliesCount: int (required, >= 0, 0 on create, +/-1 only with replies/{replyId} tx)
+//      - reportCount: int (required, >= 0, 0 on create, +1 only with reports/{uid} tx)
+//      - lastReplyId: string (optional/nullable, 0..128 chars, absent on create)
+//      - lastDeletedReplyId: string (optional/nullable, 0..128 chars, absent on create)
 //      - createdAt: timestamp (required, immutable)
 //      - updatedAt: timestamp (required)
 //
@@ -109,8 +157,8 @@ rules_version = '2';
 //              createdAt (opt, timestamp)
 //    Subcollection: forumPosts/{postId}/replies/{replyId}
 //      Fields: authorId (req, == request.auth.uid on create, immutable),
-//              authorName (opt, string 1..100),
-//              authorPhotoURL (opt/null, valid http(s) URL or empty, <= 2048),
+//              authorName (opt/null, string 1..100),
+//              authorPhotoURL (opt/null, valid http(s) URL or "", <= 2048),
 //              content (req, string 1..2000), createdAt (req, timestamp, immutable),
 //              updatedAt (opt, timestamp)
 //
@@ -145,14 +193,14 @@ service cloud.firestore {
         request.resource.data.uid == resource.data.uid;
     }
 
-    // Validate required fields exist on the resulting document
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
+    // Validate required fields exist on the given map
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
     }
 
-    // Validate the resulting document contains only allowed fields
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
+    // Validate the given map contains only allowed fields
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
     }
 
     // Ensure immutable fields did not change on update
@@ -162,7 +210,8 @@ service cloud.firestore {
 
     // Validate required string length
     function validStringLength(data, field, minLen, maxLen) {
-      return data[field] is string &&
+      return field in data &&
+        data[field] is string &&
         data[field].size() >= minLen &&
         data[field].size() <= maxLen;
     }
@@ -244,22 +293,22 @@ service cloud.firestore {
     // =========================================================================
 
     function isValidUser(data) {
-      return hasOnlyAllowedFields([
+      return hasOnlyAllowedFields(data, [
           'displayName', 'email', 'photoURL', 'bio', 'college',
           'course', 'semester', 'preferences', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['email', 'createdAt', 'updatedAt']) &&
-        isValidEmail(data.email) &&
+        hasRequiredFields(data, ['email', 'createdAt', 'updatedAt']) &&
+        (data.email == "" || isValidEmail(data.email)) &&
         isValidNullableString(data, 'displayName', 0, 100) &&
         isValidNullableUrl(data, 'photoURL', 2048) &&
         isValidNullableString(data, 'bio', 0, 500) &&
         isValidNullableString(data, 'college', 0, 150) &&
         isValidNullableString(data, 'course', 0, 150) &&
-        (!( 'semester' in data ) ||
+        (!('semester' in data) ||
           data.semester == null ||
           (data.semester is string && data.semester.size() <= 40) ||
           (data.semester is int && data.semester >= 1 && data.semester <= 20)) &&
-        (!( 'preferences' in data ) ||
+        (!('preferences' in data) ||
           data.preferences == null ||
           (data.preferences is map && data.preferences.size() <= 25)) &&
         data.createdAt is timestamp &&
@@ -267,28 +316,30 @@ service cloud.firestore {
     }
 
     function isValidConversation(data) {
-      return hasOnlyAllowedFields([
-          'title', 'subject', 'model', 'messageCount',
+      return hasOnlyAllowedFields(data, [
+          'title', 'subject', 'mode', 'model', 'messageCount',
           'lastMessageAt', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'createdAt']) &&
         validStringLength(data, 'title', 1, 200) &&
         isValidNullableString(data, 'subject', 0, 80) &&
-        isValidNullableString(data, 'model', 0, 60) &&
+        (!('mode' in data) || data.mode in ['short', 'detailed']) &&
+        isValidNullableString(data, 'model', 0, 80) &&
         isValidOptionalIntRange(data, 'messageCount', 0, 100000) &&
         isValidNullableTimestamp(data, 'lastMessageAt') &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidConversationMessage(data) {
-      return hasOnlyAllowedFields([
-          'role', 'content', 'citations', 'attachmentIds',
+      return hasOnlyAllowedFields(data, [
+          'role', 'content', 'model', 'citations', 'attachmentIds',
           'tokensUsed', 'createdAt'
         ]) &&
-        hasRequiredFields(['role', 'content', 'createdAt']) &&
+        hasRequiredFields(data, ['role', 'content', 'createdAt']) &&
         data.role in ['user', 'assistant', 'system'] &&
         validStringLength(data, 'content', 1, 20000) &&
+        isValidNullableString(data, 'model', 0, 80) &&
         isValidOptionalList(data, 'citations', 20) &&
         isValidOptionalList(data, 'attachmentIds', 10) &&
         isValidOptionalIntRange(data, 'tokensUsed', 0, 1000000) &&
@@ -296,67 +347,91 @@ service cloud.firestore {
     }
 
     function isValidUserDocument(data) {
-      return hasOnlyAllowedFields([
-          'title', 'fileName', 'fileType', 'fileSize', 'storagePath',
-          'downloadURL', 'subject', 'extractedText', 'status',
-          'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'title', 'subject', 'fileName', 'pageCount', 'sizeBytes',
+          'fileType', 'fileSize', 'storagePath', 'downloadURL',
+          'extractedText', 'status', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'createdAt']) &&
         validStringLength(data, 'title', 1, 200) &&
+        isValidNullableString(data, 'subject', 0, 80) &&
         isValidNullableString(data, 'fileName', 1, 255) &&
+        isValidOptionalIntRange(data, 'pageCount', 0, 10000) &&
+        isValidOptionalIntRange(data, 'sizeBytes', 0, 52428800) &&
         isValidNullableString(data, 'fileType', 1, 100) &&
         isValidOptionalIntRange(data, 'fileSize', 0, 52428800) &&
-        (!( 'storagePath' in data ) || data.storagePath == null || isScopedPath(data.storagePath)) &&
+        (!('storagePath' in data) ||
+          data.storagePath == null ||
+          data.storagePath == "" ||
+          isScopedPath(data.storagePath)) &&
         isValidNullableUrl(data, 'downloadURL', 2048) &&
-        isValidNullableString(data, 'subject', 0, 80) &&
         isValidNullableString(data, 'extractedText', 0, 200000) &&
-        (!( 'status' in data ) || data.status in ['uploading', 'processing', 'ready', 'error']) &&
+        (!('status' in data) || data.status in ['uploading', 'processing', 'ready', 'error']) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidNote(data) {
-      return hasOnlyAllowedFields([
-          'title', 'content', 'subject', 'tags', 'isPinned',
-          'sourceDocumentId', 'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'title', 'subject', 'chapter', 'summaryMode', 'content',
+          'keyPoints', 'definitions', 'chapters', 'sourceDocId',
+          'sourceDocumentId', 'tags', 'isPinned', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'content', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'content', 'createdAt', 'updatedAt']) &&
         validStringLength(data, 'title', 1, 200) &&
-        validStringLength(data, 'content', 0, 100000) &&
         isValidNullableString(data, 'subject', 0, 80) &&
+        isValidNullableString(data, 'chapter', 0, 160) &&
+        (!('summaryMode' in data) || data.summaryMode in ['short', 'detailed']) &&
+        validStringLength(data, 'content', 0, 100000) &&
+        isValidOptionalList(data, 'keyPoints', 100) &&
+        isValidOptionalList(data, 'definitions', 100) &&
+        isValidOptionalList(data, 'chapters', 100) &&
+        isValidNullableString(data, 'sourceDocId', 0, 128) &&
+        isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
         isValidOptionalList(data, 'tags', 20) &&
         isValidOptionalBool(data, 'isPinned') &&
-        isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
 
     function isValidTopicAnalysis(data) {
-      return hasOnlyAllowedFields([
-          'topic', 'subject', 'summary', 'keyConcepts',
-          'difficulty', 'sourceDocumentId', 'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'subject', 'documentTitles', 'overall_summary', 'chapters',
+          'repeated_concepts', 'important_definitions', 'revision_priorities',
+          'practice_questions', 'disclaimer', 'topic', 'summary',
+          'keyConcepts', 'difficulty', 'sourceDocumentId', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['topic', 'createdAt']) &&
-        validStringLength(data, 'topic', 1, 200) &&
+        hasRequiredFields(data, ['createdAt']) &&
         isValidNullableString(data, 'subject', 0, 80) &&
+        isValidOptionalList(data, 'documentTitles', 20) &&
+        isValidNullableString(data, 'overall_summary', 0, 50000) &&
+        isValidOptionalList(data, 'chapters', 100) &&
+        isValidOptionalList(data, 'repeated_concepts', 100) &&
+        isValidOptionalList(data, 'important_definitions', 100) &&
+        isValidOptionalList(data, 'revision_priorities', 100) &&
+        isValidOptionalList(data, 'practice_questions', 100) &&
+        isValidNullableString(data, 'disclaimer', 0, 1000) &&
+        isValidNullableString(data, 'topic', 0, 200) &&
         isValidNullableString(data, 'summary', 0, 50000) &&
         isValidOptionalList(data, 'keyConcepts', 50) &&
-        (!( 'difficulty' in data ) || data.difficulty in ['beginner', 'intermediate', 'advanced']) &&
+        (!('difficulty' in data) || data.difficulty in ['beginner', 'intermediate', 'advanced']) &&
         isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
         data.createdAt is timestamp &&
         isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidFlashcardSet(data) {
-      return hasOnlyAllowedFields([
-          'title', 'subject', 'description', 'cards', 'cardCount',
-          'sourceDocumentId', 'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'title', 'subject', 'description', 'cards', 'knownCount',
+          'totalCount', 'cardCount', 'sourceDocumentId', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'cards', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'cards', 'createdAt', 'updatedAt']) &&
         validStringLength(data, 'title', 1, 200) &&
         isValidNullableString(data, 'subject', 0, 80) &&
         isValidNullableString(data, 'description', 0, 1000) &&
         data.cards is list && data.cards.size() <= 200 &&
+        isValidOptionalIntRange(data, 'knownCount', 0, 200) &&
+        isValidOptionalIntRange(data, 'totalCount', 0, 200) &&
         isValidOptionalIntRange(data, 'cardCount', 0, 200) &&
         isValidNullableString(data, 'sourceDocumentId', 0, 128) &&
         data.createdAt is timestamp &&
@@ -364,17 +439,18 @@ service cloud.firestore {
     }
 
     function isValidQuizHistory(data) {
-      return hasOnlyAllowedFields([
+      return hasOnlyAllowedFields(data, [
           'title', 'subject', 'topic', 'score', 'totalQuestions',
-          'correctAnswers', 'questions', 'durationSeconds',
+          'percentage', 'correctAnswers', 'questions', 'durationSeconds',
           'completedAt', 'createdAt'
         ]) &&
-        hasRequiredFields(['title', 'score', 'totalQuestions', 'createdAt']) &&
+        hasRequiredFields(data, ['title', 'score', 'totalQuestions', 'createdAt']) &&
         validStringLength(data, 'title', 1, 200) &&
         isValidNullableString(data, 'subject', 0, 80) &&
         isValidNullableString(data, 'topic', 0, 200) &&
         data.score is number && data.score >= 0 &&
         data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+        isValidOptionalNumberRange(data, 'percentage', 0, 100) &&
         isValidOptionalIntRange(data, 'correctAnswers', 0, 200) &&
         isValidOptionalList(data, 'questions', 200) &&
         isValidOptionalIntRange(data, 'durationSeconds', 0, 86400) &&
@@ -383,68 +459,85 @@ service cloud.firestore {
     }
 
     function isValidSubject(data) {
-      return hasOnlyAllowedFields([
-          'name', 'code', 'color', 'instructor', 'credits',
-          'targetGrade', 'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'name', 'examDate', 'priority', 'chapters', 'color',
+          'code', 'instructor', 'credits', 'targetGrade',
+          'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['name', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['name', 'createdAt']) &&
         validStringLength(data, 'name', 1, 100) &&
-        isValidNullableString(data, 'code', 0, 30) &&
+        isValidNullableString(data, 'examDate', 0, 40) &&
+        (!('priority' in data) || data.priority in ['High', 'Medium', 'Low', 'high', 'medium', 'low']) &&
+        isValidOptionalList(data, 'chapters', 100) &&
         isValidNullableString(data, 'color', 0, 30) &&
+        isValidNullableString(data, 'code', 0, 30) &&
         isValidNullableString(data, 'instructor', 0, 100) &&
         isValidOptionalNumberRange(data, 'credits', 0, 30) &&
         isValidNullableString(data, 'targetGrade', 0, 20) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidStudyTask(data) {
-      return hasOnlyAllowedFields([
-          'title', 'description', 'subject', 'subjectId', 'status',
-          'priority', 'dueDate', 'completedAt', 'createdAt', 'updatedAt'
+      return hasOnlyAllowedFields(data, [
+          'title', 'subject', 'topic', 'scheduledDate', 'durationMinutes',
+          'priority', 'completed', 'source', 'completedAt', 'description',
+          'subjectId', 'status', 'dueDate', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'status', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'createdAt']) &&
         validStringLength(data, 'title', 1, 200) &&
-        isValidNullableString(data, 'description', 0, 2000) &&
         isValidNullableString(data, 'subject', 0, 80) &&
-        isValidNullableString(data, 'subjectId', 0, 128) &&
-        data.status in ['pending', 'in-progress', 'completed'] &&
-        (!( 'priority' in data ) || data.priority in ['low', 'medium', 'high']) &&
-        isValidNullableTimestamp(data, 'dueDate') &&
+        isValidNullableString(data, 'topic', 0, 200) &&
+        isValidNullableString(data, 'scheduledDate', 0, 20) &&
+        isValidOptionalNumberRange(data, 'durationMinutes', 1, 1440) &&
+        (!('priority' in data) || data.priority in ['High', 'Medium', 'Low', 'high', 'medium', 'low']) &&
+        isValidOptionalBool(data, 'completed') &&
+        (!('source' in data) || data.source in ['manual', 'ai']) &&
         isValidNullableTimestamp(data, 'completedAt') &&
+        isValidNullableString(data, 'description', 0, 2000) &&
+        isValidNullableString(data, 'subjectId', 0, 128) &&
+        (!('status' in data) || data.status in ['pending', 'in-progress', 'completed']) &&
+        isValidNullableTimestamp(data, 'dueDate') &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidStudyPlan(data) {
-      return hasOnlyAllowedFields([
+      return hasOnlyAllowedFields(data, [
           'title', 'goal', 'subject', 'startDate', 'endDate',
           'schedule', 'status', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['title', 'createdAt', 'updatedAt']) &&
+        hasRequiredFields(data, ['title', 'createdAt']) &&
         validStringLength(data, 'title', 1, 200) &&
         isValidNullableString(data, 'goal', 0, 1000) &&
         isValidNullableString(data, 'subject', 0, 80) &&
-        isValidNullableTimestamp(data, 'startDate') &&
-        isValidNullableTimestamp(data, 'endDate') &&
+        (!('startDate' in data) ||
+          data.startDate == null ||
+          data.startDate is timestamp ||
+          (data.startDate is string && data.startDate.size() <= 20)) &&
+        (!('endDate' in data) ||
+          data.endDate == null ||
+          data.endDate is timestamp ||
+          (data.endDate is string && data.endDate.size() <= 20)) &&
         isValidOptionalList(data, 'schedule', 100) &&
-        (!( 'status' in data ) || data.status in ['active', 'completed', 'archived']) &&
+        (!('status' in data) || data.status in ['active', 'completed', 'archived']) &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        isValidOptionalTimestamp(data, 'updatedAt');
     }
 
     function isValidStudySession(data) {
-      return hasOnlyAllowedFields([
-          'subject', 'subjectId', 'topic', 'durationMinutes', 'mode',
-          'notes', 'startedAt', 'endedAt', 'createdAt'
+      return hasOnlyAllowedFields(data, [
+          'subject', 'subjectId', 'topic', 'durationMinutes', 'date',
+          'mode', 'notes', 'startedAt', 'endedAt', 'createdAt'
         ]) &&
-        hasRequiredFields(['durationMinutes', 'createdAt']) &&
+        hasRequiredFields(data, ['durationMinutes', 'createdAt']) &&
         isValidNullableString(data, 'subject', 0, 80) &&
         isValidNullableString(data, 'subjectId', 0, 128) &&
         isValidNullableString(data, 'topic', 0, 200) &&
         data.durationMinutes is number &&
         data.durationMinutes > 0 && data.durationMinutes <= 1440 &&
-        (!( 'mode' in data ) || data.mode in ['pomodoro', 'deep-work', 'review', 'quiz', 'general']) &&
+        isValidNullableString(data, 'date', 0, 20) &&
+        (!('mode' in data) || data.mode in ['pomodoro', 'deep-work', 'review', 'quiz', 'general']) &&
         isValidNullableString(data, 'notes', 0, 2000) &&
         isValidOptionalTimestamp(data, 'startedAt') &&
         isValidNullableTimestamp(data, 'endedAt') &&
@@ -453,12 +546,12 @@ service cloud.firestore {
 
     // Forum Post validator (used on BOTH create and update)
     function isValidForumPost(data) {
-      return hasOnlyAllowedFields([
+      return hasOnlyAllowedFields(data, [
           'authorId', 'authorName', 'authorPhotoURL', 'title', 'description',
           'subject', 'category', 'likesCount', 'repliesCount', 'reportCount',
-          'createdAt', 'updatedAt'
+          'lastReplyId', 'lastDeletedReplyId', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields([
+        hasRequiredFields(data, [
           'authorId', 'authorName', 'title', 'description', 'subject',
           'category', 'likesCount', 'repliesCount', 'reportCount',
           'createdAt', 'updatedAt'
@@ -473,6 +566,8 @@ service cloud.firestore {
         data.likesCount is int && data.likesCount >= 0 &&
         data.repliesCount is int && data.repliesCount >= 0 &&
         data.reportCount is int && data.reportCount >= 0 &&
+        isValidNullableString(data, 'lastReplyId', 0, 128) &&
+        isValidNullableString(data, 'lastDeletedReplyId', 0, 128) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp;
     }
@@ -492,20 +587,35 @@ service cloud.firestore {
           (
             request.resource.data.likesCount == resource.data.likesCount + 1 &&
             !exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) &&
-            getAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) != null
+            existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid))
           ) ||
           (
+            resource.data.likesCount > 0 &&
             request.resource.data.likesCount == resource.data.likesCount - 1 &&
             exists(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) &&
-            getAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid)) == null
+            !existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/likes/$(request.auth.uid))
           )
         );
     }
 
-    // Reply counter update may only increment repliesCount by exactly 1
-    function isValidForumReplyCounterUpdate() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['repliesCount']) &&
-        request.resource.data.repliesCount == resource.data.repliesCount + 1;
+    // Reply counter update must be +/-1 AND atomically paired with creating or deleting the reply doc
+    function isValidForumReplyCounterUpdate(postId) {
+      return (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['repliesCount', 'lastReplyId']) &&
+        request.resource.data.repliesCount == resource.data.repliesCount + 1 &&
+        validStringLength(request.resource.data, 'lastReplyId', 1, 128) &&
+        !exists(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastReplyId)) &&
+        existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastReplyId)) &&
+        getAfter(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastReplyId)).data.authorId == request.auth.uid
+      ) || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['repliesCount', 'lastDeletedReplyId']) &&
+        resource.data.repliesCount > 0 &&
+        request.resource.data.repliesCount == resource.data.repliesCount - 1 &&
+        validStringLength(request.resource.data, 'lastDeletedReplyId', 1, 128) &&
+        exists(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastDeletedReplyId)) &&
+        get(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastDeletedReplyId)).data.authorId == request.auth.uid &&
+        !existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/replies/$(request.resource.data.lastDeletedReplyId))
+      );
     }
 
     // Report counter update must be +1 AND atomically paired with reports/{uid} doc
@@ -513,29 +623,29 @@ service cloud.firestore {
       return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCount']) &&
         request.resource.data.reportCount == resource.data.reportCount + 1 &&
         !exists(/databases/$(database)/documents/forumPosts/$(postId)/reports/$(request.auth.uid)) &&
-        getAfter(/databases/$(database)/documents/forumPosts/$(postId)/reports/$(request.auth.uid)) != null;
+        existsAfter(/databases/$(database)/documents/forumPosts/$(postId)/reports/$(request.auth.uid));
     }
 
     function isValidForumLike(data, userId) {
-      return hasOnlyAllowedFields(['userId', 'createdAt']) &&
+      return hasOnlyAllowedFields(data, ['userId', 'createdAt']) &&
         (!('userId' in data) || data.userId == userId) &&
         isValidOptionalTimestamp(data, 'createdAt');
     }
 
     function isValidForumReport(data, userId) {
-      return hasOnlyAllowedFields(['reason', 'reporterId', 'createdAt']) &&
-        hasRequiredFields(['reason']) &&
+      return hasOnlyAllowedFields(data, ['reason', 'reporterId', 'createdAt']) &&
+        hasRequiredFields(data, ['reason']) &&
         validStringLength(data, 'reason', 3, 500) &&
         (!('reporterId' in data) || data.reporterId == userId) &&
         isValidOptionalTimestamp(data, 'createdAt');
     }
 
     function isValidForumReply(data) {
-      return hasOnlyAllowedFields([
+      return hasOnlyAllowedFields(data, [
           'authorId', 'authorName', 'authorPhotoURL',
           'content', 'createdAt', 'updatedAt'
         ]) &&
-        hasRequiredFields(['authorId', 'content', 'createdAt']) &&
+        hasRequiredFields(data, ['authorId', 'content', 'createdAt']) &&
         validStringLength(data, 'authorId', 1, 128) &&
         isValidNullableString(data, 'authorName', 1, 100) &&
         isValidNullableUrl(data, 'authorPhotoURL', 2048) &&
@@ -667,13 +777,16 @@ service cloud.firestore {
         request.resource.data.authorId == request.auth.uid &&
         request.resource.data.likesCount == 0 &&
         request.resource.data.repliesCount == 0 &&
-        request.resource.data.reportCount == 0;
+        request.resource.data.reportCount == 0 &&
+        !('lastReplyId' in request.resource.data) &&
+        !('lastDeletedReplyId' in request.resource.data);
       allow update: if isAuthenticated() &&
+        areImmutableFieldsUnchanged(['authorId', 'createdAt']) &&
         isValidForumPost(request.resource.data) &&
         (
           isValidForumPostAuthorEdit() ||
           isValidForumLikeCounterUpdate(postId) ||
-          isValidForumReplyCounterUpdate() ||
+          isValidForumReplyCounterUpdate(postId) ||
           isValidForumReportCounterUpdate(postId)
         );
       allow delete: if isAuthenticated() && resource.data.authorId == request.auth.uid;
